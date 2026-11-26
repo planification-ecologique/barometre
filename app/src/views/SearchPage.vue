@@ -102,6 +102,7 @@ import SearchTaxonomyFilters from "../components/SearchTaxonomyFilters.vue";
 import AdaptiveDashboard from "../components/AdaptiveDashboard.vue";
 import Pagination from "../components/components_dsfr/Pagination.vue";
 import { getIndicators, computeRegionalIrpeLinkStats } from "@/services/csvDataService.js";
+import { isTerritoiresContext } from "@/config/routeNames.js";
 import dsfrAnalytics from "../services/dsfr_analytics"
 
 export default {
@@ -145,7 +146,18 @@ export default {
       return Array.isArray(q) ? q : [q];
     },
   },
+  created() {
+    this.filterRegionalOnly = isTerritoiresContext(this.$route);
+  },
   watch: {
+    "$route"(to, from) {
+      const toTerritory = isTerritoiresContext(to);
+      const fromTerritory = from ? isTerritoiresContext(from) : false;
+      if (toTerritory === fromTerritory) return;
+      this.filterRegionalOnly = toTerritory;
+      this.isapiloading = true;
+      this.fetchData();
+    },
     "$route.query.q"(q) {
       const nextQuery = q || "";
       if (nextQuery === this.searchQuery) {
