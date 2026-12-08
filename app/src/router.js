@@ -2,6 +2,8 @@ import Vue from "vue";
 import Router from "vue-router";
 import {
   homeRouteName,
+  keepTerritoiresNavigation,
+  isTerritoiresContext,
 } from "./config/routeNames.js";
 import {
   toSectionSlug,
@@ -14,6 +16,7 @@ import {
   impactAxeNomCourt,
   resolveImpactAxeSlugToNomComplet,
 } from "./services/csvDataService.js";
+import { ensureRegionQuery, regionQueryRedirect } from "./services/regionSelection.js";
 
 Vue.use(Router);
 
@@ -29,6 +32,8 @@ const DASHBOARD_SHELL_NAMES = [
   "staging-etat-environnement",
   "chantiers",
   "staging-chantiers",
+  "territoires",
+  "staging-territoires",
 ];
 
 async function resolveSectorNameForRoute(to) {
@@ -129,7 +134,12 @@ function legacyBrokenLinkHomeRedirect(to) {
     return home;
   }
 
-  if (name === "chantiers" || name === "staging-chantiers") {
+  if (
+    name === "chantiers" ||
+    name === "staging-chantiers" ||
+    name === "territoires" ||
+    name === "staging-territoires"
+  ) {
     if (!q.chantier_id) return null;
     if (q.view && q.view !== "chantier") return null;
     const slug =
@@ -156,7 +166,14 @@ function legacyBrokenLinkHomeRedirect(to) {
 
 /** ?view=chantiers-table supprimé → synthèse chantiers (même route, sans view). */
 function canonicalChantiersTableQueryRedirect(to) {
-  if (to.name !== "chantiers" && to.name !== "staging-chantiers") return null;
+  if (
+    to.name !== "chantiers" &&
+    to.name !== "staging-chantiers" &&
+    to.name !== "territoires" &&
+    to.name !== "staging-territoires"
+  ) {
+    return null;
+  }
   if (to.query?.view !== "chantiers-table") return null;
   const q = { ...to.query };
   delete q.view;
@@ -209,6 +226,37 @@ const routes = [
       import(/* webpackChunkName: "dashboard" */ "./views/DashboardPage.vue"),
     meta: {
       title: "Chantiers sectoriels",
+    }
+  },
+  {
+    path: "/territoires",
+    name: "territoires",
+    props: dashboardProps,
+    component: () =>
+      import(/* webpackChunkName: "dashboard" */ "./views/DashboardPage.vue"),
+    meta: {
+      title: "Leviers territoriaux",
+      territoryShell: true,
+    }
+  },
+  {
+    path: "/territoires/recherche",
+    name: "territoires-recherche",
+    component: () =>
+      import(/* webpackChunkName: "search" */ "./views/SearchPage.vue"),
+    meta: {
+      title: "Recherche",
+      territoryShell: true,
+    }
+  },
+  {
+    path: "/territoires/favoris",
+    name: "territoires-favoris",
+    component: () =>
+      import(/* webpackChunkName: "favoris" */ "./views/FavorisPage.vue"),
+    meta: {
+      title: "Favoris",
+      territoryShell: true,
     }
   },
   {
@@ -395,6 +443,47 @@ if (process.env.VUE_APP_ENV !== 'prod') {
       }
     },
     {
+      path: "/staging/territoires",
+      name: "staging-territoires",
+      props: { useStaging: true },
+      component: () =>
+        import(/* webpackChunkName: "dashboard" */ "./views/DashboardPage.vue"),
+      meta: {
+        title: "Leviers territoriaux",
+        isStaging: true,
+        territoryShell: true,
+        noindex: true,
+        excludeFromSitemap: true
+      }
+    },
+    {
+      path: "/staging/territoires/recherche",
+      name: "staging-territoires-recherche",
+      props: { useStaging: true },
+      component: () =>
+        import(/* webpackChunkName: "search" */ "./views/SearchPage.vue"),
+      meta: {
+        title: "Recherche",
+        isStaging: true,
+        territoryShell: true,
+        noindex: true,
+        excludeFromSitemap: true
+      }
+    },
+    {
+      path: "/staging/territoires/favoris",
+      name: "staging-territoires-favoris",
+      component: () =>
+        import(/* webpackChunkName: "favoris" */ "./views/FavorisPage.vue"),
+      meta: {
+        title: "Favoris",
+        isStaging: true,
+        territoryShell: true,
+        noindex: true,
+        excludeFromSitemap: true
+      }
+    },
+    {
       path: "/staging/search",
       redirect: (to) => ({
         path: "/staging/recherche",
@@ -455,6 +544,20 @@ function isStagingRoute(route) {
 }
 
 router.beforeEach(async (to, from, next) => {
+  if (isTerritoiresContext(from)) {
+    const stayed = keepTerritoiresNavigation(to, from);
+    if (stayed) {
+      next(stayed);
+      return;
+    }
+  }
+
+  const regionRedirect = regionQueryRedirect(to);
+  if (regionRedirect) {
+    next(regionRedirect);
+    return;
+  }
+
   const chantiersTableCanon = canonicalChantiersTableQueryRedirect(to);
   if (chantiersTableCanon) {
     next(chantiersTableCanon);
@@ -491,6 +594,10 @@ router.beforeEach(async (to, from, next) => {
     body.classList.remove('hide-footer');
   }
   next();
+});
+
+router.afterEach((to) => {
+  ensureRegionQuery(router, to);
 });
 
 export default router;

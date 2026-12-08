@@ -1,9 +1,10 @@
 {
-  "generatedAt": "2026-10-02T14:32:51.309Z",
+  "generatedAt": "2026-11-09T15:12:05.705Z",
   "indicatorIds": [
     "23",
     "42",
     "133",
+    "254",
     "255",
     "257",
     "259",
@@ -45,13 +46,9 @@
     "964",
     "992",
     "994",
+    "1057",
     "1082"
   ],
-  "cachedCount": 45,
-  "failed": [
-    {
-      "indicatorId": "42",
-      "error": "Baisse de lignes > 20% vs cache (120 < 342)."
-    }
-  ]
+  "cachedCount": 47,
+  "failed": []
 }

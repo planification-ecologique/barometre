@@ -7,17 +7,22 @@
           <router-link class="fr-breadcrumb__link" :to="accueilTo">Accueil</router-link>
         </li>
         <li>
-          <span class="fr-breadcrumb__link" aria-current="page">Chantiers sectoriels</span>
+          <span class="fr-breadcrumb__link" aria-current="page">{{ pageTitle }}</span>
         </li>
       </ol>
     </nav>
 
-    <h1 class="fr-h2 synthese-title">Synthèse des chantiers sectoriels</h1>
+    <h1 class="fr-h2 synthese-title">{{ pageTitle }}</h1>
 
     <!-- Ce qu'il faut retenir -->
     <div class="synthese-callout">
       <h2 class="fr-h4 synthese-callout-title">Ce qu'il faut retenir</h2>
-      <p class="fr-text--md synthese-callout-text">
+      <p v-if="territoryTree" class="fr-text--md synthese-callout-text">
+        Les chapeaux sont les leviers COP. Les leviers du baromètre sont rangés dessous,
+        avec toutes les séries du baromètre. Une région sélectionnée remplace la série
+        nationale lorsqu'elle existe, sans retirer les autres indicateurs.
+      </p>
+      <p v-else class="fr-text--md synthese-callout-text">
         Les "chantiers" structurent les transformations tangibles prévues par les stratégies environnementales 
         afin d'atteindre les objectifs visés en matière d'état de l'environnement. 
         L'ensemble des chantiers sont listés ci-dessous, regroupés par secteur, avec le ou 
@@ -28,7 +33,7 @@
 
     <!-- Quick access links -->
     <div class="synthese-quick-access">
-      <span class="synthese-quick-label">Accès rapide aux synthèses sectorielles</span>
+      <span class="synthese-quick-label">{{ territoryTree ? 'Accès rapide aux thématiques' : 'Accès rapide aux synthèses sectorielles' }}</span>
       <div class="synthese-quick-links">
         <a
           v-for="sector in displaySectors"
@@ -47,6 +52,10 @@
       <p>Chargement des données...</p>
     </div>
 
+    <p v-else-if="territoryTree && displaySectors.length === 0" class="fr-text--md">
+      Aucun levier à afficher.
+    </p>
+
     <!-- Sector sections -->
     <template v-else>
       <section
@@ -58,7 +67,7 @@
         <div class="synthese-sector-header">
           <h2 class="fr-h3 synthese-sector-title">{{ sectorNomMieux(sector.name) }}</h2>
           <span class="synthese-sector-stats">
-            {{ sector.chantierCount }} chantiers – {{ sector.levierCount }} leviers
+            {{ sectorStats(sector) }}
           </span>
         </div>
 
@@ -73,7 +82,7 @@
               <tr>
                 <th class="col-chantier">
                   <div class="th-inner">
-                    Chantier
+                    {{ territoryTree ? 'Levier COP' : 'Chantier' }}
                     <span v-if="sector.engagementLabel" class="th-badge">{{ sector.engagementLabel }}</span>
                   </div>
                 </th>
@@ -91,7 +100,11 @@
               <tr
                 v-for="(indicator, idx) in chantier.indicators"
                 :key="chantier.name + '-' + idx"
-                :class="{ 'first-row-of-chantier': idx === 0 }"
+                :class="{
+                  'first-row-of-chantier': idx === 0,
+                  'synthese-row--regional': presentationFor(indicator),
+                  'synthese-row--national': sharedRegionCode && !presentationFor(indicator),
+                }"
                 class="clickable-row"
                 @click="handleRowClick($event, sector.name, chantier)"
               >
@@ -147,19 +160,26 @@
                   </td>
                   <!-- Indicator -->
                   <td class="td-indicateur">
-                    {{ indicator.label }}
-                    <template v-if="indicator.labelUnit">
+                    <p
+                      v-if="sharedRegionCode"
+                      class="synthese-scope"
+                      :class="presentationFor(indicator) ? 'synthese-scope--regional' : 'synthese-scope--national'"
+                    >
+                      {{ presentationFor(indicator) ? 'Données régionales' : 'Données nationales' }}
+                    </p>
+                    {{ indicatorTitle(indicator) }}
+                    <template v-if="indicatorUnit(indicator)">
                       <br><br>
-                      <em>Unité : {{ indicator.labelUnit }}</em>
+                      <em>Unité : {{ indicatorUnit(indicator) }}</em>
                     </template>
-                    <template v-if="indicator.rawData && indicator.rawData.label_sources">
+                    <template v-if="indicatorSource(indicator)">
                       <br><br>
                       <em>
-                        Source : {{ indicator.rawData.label_sources }}
+                        Source : {{ indicatorSource(indicator) }}
                         <a
-                          v-if="sourceUrl(indicator.rawData)"
+                          v-if="indicatorSourceUrl(indicator)"
                           class="source-link-icon"
-                          :href="sourceUrl(indicator.rawData)"
+                          :href="indicatorSourceUrl(indicator)"
                           target="_blank"
                           rel="noopener external"
                           aria-label="Ouvrir la source (nouvel onglet)"
@@ -169,10 +189,10 @@
                         </a>
                       </em>
                     </template>
-                    <template v-if="indicator.legendItems && indicator.legendItems.length > 0">
+                    <template v-if="indicatorLegend(indicator).length > 0">
                       <br><br>
                       <div class="td-indicateur-legend-wrap">
-                        <span v-for="(item, i) in indicator.legendItems" :key="i" class="td-indicateur-legend-item">
+                        <span v-for="(item, i) in indicatorLegend(indicator)" :key="i" class="td-indicateur-legend-item">
                           <span class="td-indicateur-legend-dot" :style="{ backgroundColor: item.color }"></span>
                           <span class="td-indicateur-legend-label">{{ item.label }}</span>
                         </span>
@@ -184,6 +204,7 @@
                     <mini-chart
                       v-if="indicator.rawData"
                       :dataObj="indicator.rawData"
+                      @regional-presentation="setRegionalPresentation(indicator, $event)"
                     />
                   </td>
                 </tr>
@@ -255,13 +276,20 @@
 <script>
 import MiniChart from './MiniChart.vue'
 import SynthesisValeursHeaderLegend from './SynthesisValeursHeaderLegend.vue'
+import synthesisRegionalRows from './synthesisRegionalRows.js'
 import { chantierSectorNomMieux as sectorNomMieux } from '@/config/sectorMieuxLabels.js';
 import {
   ensureShellViewData,
   peekShellViewData,
   SHELL_VIEW_CHANTIERS,
 } from '@/services/shellViewDataService.js'
-import { chantiersRouteName, etatEnvironnementRouteName } from '@/config/routeNames.js'
+import { loadCopTerritoireView } from '@/services/copLeviers.js'
+import {
+  chantiersRouteName,
+  etatEnvironnementRouteName,
+  isTerritoiresShellName,
+  territoiresRouteName,
+} from '@/config/routeNames.js'
 import { toSectionSlug } from '@/utils/sectionUrl.js'
 import {
   impactAxeNameToSlug,
@@ -270,6 +298,7 @@ import {
 
 export default {
   name: 'SyntheseSectorielle',
+  mixins: [synthesisRegionalRows],
   components: {
     MiniChart,
     SynthesisValeursHeaderLegend
@@ -292,6 +321,7 @@ export default {
     }
   },
   created() {
+    if (this.territoryTree) return
     this.hydrateFromShellCache()
   },
   async mounted() {
@@ -305,10 +335,25 @@ export default {
     accueilTo() {
       return { path: this.useStaging ? '/staging' : '/' }
     },
+    territoryTree() {
+      return isTerritoiresShellName(this.$route?.name)
+    },
+    pageTitle() {
+      return this.territoryTree ? 'Leviers territoriaux' : 'Synthèse des chantiers sectoriels'
+    },
+    shellRouteName() {
+      return this.territoryTree
+        ? territoiresRouteName(this.useStaging)
+        : chantiersRouteName(this.useStaging)
+    },
   },
   watch: {
     '$route.hash'() {
       this.$nextTick(() => this.scrollToHash())
+    },
+    territoryTree() {
+      this.isLoading = true
+      this.loadData()
     },
   },
   methods: {
@@ -333,7 +378,31 @@ export default {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '')
     },
+    sectorStats(sector) {
+      const countLabel = (count, singular, plural) =>
+        `${count} ${count > 1 ? plural : singular}`
+      if (this.territoryTree) {
+        return `${countLabel(sector.chantierCount || 0, 'levier COP', 'leviers COP')} – ${countLabel(sector.levierCount || 0, 'levier', 'leviers')} – ${countLabel(sector.indicatorCount || 0, 'indicateur', 'indicateurs')}`
+      }
+      return `${countLabel(sector.chantierCount || 0, 'chantier', 'chantiers')} – ${countLabel(sector.levierCount || 0, 'levier', 'leviers')}`
+    },
     async loadData() {
+      if (this.territoryTree) {
+        this.isLoading = true
+        try {
+          const environment = this.useStaging ? 'staging' : 'production'
+          const data = await loadCopTerritoireView(environment)
+          this.displaySectors = data.displaySectors || []
+          this.navigationData = null
+        } catch (error) {
+          console.error('Error loading territorial levers:', error)
+          this.displaySectors = []
+        } finally {
+          this.isLoading = false
+          this.$nextTick(() => this.scrollToHash())
+        }
+        return
+      }
       if (this.hydrateFromShellCache()) {
         this.$nextTick(() => this.scrollToHash())
         return
@@ -410,9 +479,8 @@ export default {
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
     },
     chantierHref(sectorName, chantier) {
-      const isStaging = window.location.pathname.includes('/staging')
       const route = this.$router.resolve({
-        name: chantiersRouteName(isStaging),
+        name: this.shellRouteName,
         query: {
           section: toSectionSlug(sectorName),
           chantier_id: chantier.id
@@ -435,9 +503,8 @@ export default {
       this.goToChantier(sectorName, chantier)
     },
     goToChantier(sectorName, chantier) {
-      const isStaging = window.location.pathname.includes('/staging')
       this.$router.push({
-        name: chantiersRouteName(isStaging),
+        name: this.shellRouteName,
         query: {
           section: toSectionSlug(sectorName),
           chantier_id: chantier.id
@@ -826,6 +893,25 @@ a.engagement-badge--link:focus {
 
 .td-indicateur-legend-label {
   flex: 0 1 auto;
+}
+
+.synthese-scope {
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.synthese-scope--regional {
+  color: var(--text-action-high-blue-france, #000091);
+}
+
+.synthese-scope--national {
+  color: var(--text-mention-grey, #666);
+}
+
+.synthese-row--regional .td-indicateur {
+  box-shadow: inset 3px 0 0 var(--text-action-high-blue-france, #000091);
 }
 
 .td-empty {

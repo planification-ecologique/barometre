@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const Papa = require('papaparse');
+const { filterFrenchTerritoryRows } = require('../src/services/frenchRegions.cjs');
 
 const ECOLAB_BASE = 'https://api.indicateurs.ecologie.gouv.fr/cubejs-api/v1';
 const ECOLAB_CONTINUE_WAIT_DELAY_MS = 10000;
@@ -394,7 +395,9 @@ async function main() {
     try {
       console.log(`Fetching indicator ${indicatorId}...`);
       const existing = readExistingIndicatorPayload(indicatorId);
+      if (existing?.data) existing.data = filterFrenchTerritoryRows(existing.data);
       const payload = await loadAllRegionsDataForIndicator(meta, indicatorId);
+      payload.data = filterFrenchTerritoryRows(payload.data);
       payload.data = sortIndicatorRows(payload.data, payload.measureName);
       validateIndicatorPayload(payload, existing);
       if (writeJson(indicatorCachePath(indicatorId), payload)) {

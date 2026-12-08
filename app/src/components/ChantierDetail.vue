@@ -11,7 +11,7 @@
             <router-link class="fr-breadcrumb__link" :to="breadcrumbAccueilTo">Accueil</router-link>
           </li>
           <li>
-            <router-link class="fr-breadcrumb__link" :to="breadcrumbChantiersSyntheseTo">Chantiers sectoriels</router-link>
+            <router-link class="fr-breadcrumb__link" :to="breadcrumbChantiersSyntheseTo">{{ syntheseCrumbLabel }}</router-link>
           </li>
           <li>
             <router-link class="fr-breadcrumb__link" :to="breadcrumbSectorSyntheseTo">{{ displaySectorLabel }}</router-link>
@@ -199,6 +199,7 @@ import {
 } from "@/services/csvDataService.js";
 import {
   chantiersRouteName,
+  territoiresRouteName,
   etatEnvironnementRouteName,
 } from "@/config/routeNames.js";
 import { SECTION_SYNTHESE_SLUG, toSectionSlug } from "@/utils/sectionUrl.js";
@@ -302,13 +303,13 @@ export default {
       );
     },
     primarySectionId() {
-      return this.getSectionId("Indicateur du chantier");
+      return this.getSectionId(this.primarySectionLabel);
     },
     sectionLinks() {
       return [
         {
           id: this.primarySectionId,
-          label: "Indicateur du chantier",
+          label: this.primarySectionLabel,
         },
         ...this.levierSectionLinks,
       ];
@@ -330,13 +331,27 @@ export default {
     displaySectorLabel() {
       return sectorNomMieux(this.displaySector);
     },
+    isCopMode() {
+      return Boolean(this.params.copMode);
+    },
+    syntheseCrumbLabel() {
+      return this.isCopMode ? "Leviers territoriaux" : "Chantiers sectoriels";
+    },
+    primarySectionLabel() {
+      return this.isCopMode ? "Indicateurs" : "Indicateur du chantier";
+    },
     /** Liens réels (router-link) : évite href="#" + click, souvent cassé avec le DSFR */
     breadcrumbAccueilTo() {
       return { path: this.useStaging ? "/staging" : "/" };
     },
+    synthesisRouteName() {
+      return this.isCopMode
+        ? territoiresRouteName(this.useStaging)
+        : chantiersRouteName(this.useStaging);
+    },
     breadcrumbChantiersSyntheseTo() {
       return {
-        name: chantiersRouteName(this.useStaging),
+        name: this.synthesisRouteName,
         query: { section: SECTION_SYNTHESE_SLUG },
         hash: "",
       };
@@ -344,7 +359,7 @@ export default {
     breadcrumbSectorSyntheseTo() {
       const slug = toSectionSlug(this.displaySector);
       return {
-        name: chantiersRouteName(this.useStaging),
+        name: this.synthesisRouteName,
         query: { section: SECTION_SYNTHESE_SLUG },
         hash: `#sector-${slug}`,
       };

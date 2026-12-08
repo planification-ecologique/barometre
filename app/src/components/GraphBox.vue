@@ -16,7 +16,7 @@
       <div class="fr-grid-row graph-box-title-row">
         <h2 class="cardTitle graph-box-title fr-col">{{ displayData.label_indic }}</h2>
         <button
-          v-if="!isIframe"
+          v-if="!isIframe && !hideCaptureChrome"
           class="favori-btn"
           :class="{ 'favori-btn--active': estFavori }"
           :title="estFavori ? 'Retirer des favoris' : 'Ajouter aux favoris'"
@@ -69,6 +69,7 @@
 
     <div class="graph-box-toolbar">
       <segmented-controls
+        v-show="!hideCaptureChrome"
         class="graph-box-toolbar__segmented"
         @chart-selected="handleChartSelected"
         :idcontrol="idAccordion + '1'"
@@ -188,7 +189,7 @@
         Voir moins
       </button>
     </div>
-    <div class="graph-box-download-row">
+    <div v-if="!hideCaptureChrome" class="graph-box-download-row">
       <button
         type="button"
         class="graph-box-download-btn"
@@ -200,7 +201,7 @@
       </button>
     </div>
     <div class="graph-box-footer graph-box-resources">
-      <div v-if="dataObj.lien_donnees_source">
+      <div v-if="dataObj.lien_donnees_source && !hideCaptureChrome">
         <p class="fr-text--xs fr-text-mention--grey textReference">
           Source :
           <a
@@ -211,7 +212,7 @@
           >
         </p>
       </div>
-      <div v-else-if="dataObj.lien_site_source">
+      <div v-else-if="dataObj.lien_site_source && !hideCaptureChrome">
         <p class="fr-text--xs fr-text-mention--grey textReference">
           Source :
           <a
@@ -228,7 +229,7 @@
         </p>
       </div>
       <div v-if="dataObj.label_sources_cible">
-        <p class="fr-text--xs fr-text-mention--grey textReference" v-if="dataObj.lien_cible">
+        <p class="fr-text--xs fr-text-mention--grey textReference" v-if="dataObj.lien_cible && !hideCaptureChrome">
           Cible :
           <a
             :href="dataObj.lien_cible"
@@ -250,7 +251,11 @@
     </div>
     <!-- Métadonnées (tags secteur/axe) -->
     <div class="graph-box-metadata">
-      <TaxonomyTagsCard :dataObj="dataObj" :useStaging="isStaging" />
+      <TaxonomyTagsCard
+        :dataObj="dataObj"
+        :useStaging="isStaging"
+        :hideAxeTags="hideCaptureChrome"
+      />
     </div>
 
   </div>
@@ -270,6 +275,7 @@ import {
   buildStackedRegionalSeries,
 } from "@/services/ecolabRegionHelpers.js";
 import { isFavori, toggleFavori } from "@/services/favorisService.js";
+import { regionSelection, setSharedRegion } from "@/services/regionSelection.js";
 import {
   chartColorTestState,
   resolvePrimaryBarToken,
@@ -319,15 +325,10 @@ export default {
       type: Boolean,
       default: false
     },
-    /** When true, region picks are shared with sibling charts (search, regional mode). */
-    syncRegion: {
+    /** Hide controls, underlined links, and État de l'environnement chips for document export. */
+    hideCaptureChrome: {
       type: Boolean,
       default: false,
-    },
-    /** Region code to mirror. Empty string means National. */
-    sharedRegionCode: {
-      type: String,
-      default: "",
     },
   },
   data() {
@@ -364,14 +365,15 @@ export default {
     sharedRegionCode() {
       this.applySharedRegion();
     },
-    syncRegion(enabled) {
-      if (enabled) this.applySharedRegion();
-    },
     regionsReady(ready) {
       if (ready) this.applySharedRegion();
     },
   },
   computed: {
+    /** Territory chosen in the app navigation. Empty string means National. */
+    sharedRegionCode() {
+      return regionSelection.code;
+    },
     isStaging() {
       return this.$route?.path?.includes('/staging') ?? false;
     },
@@ -379,9 +381,13 @@ export default {
       return this.regionalIndicatorIds.length > 0;
     },
     shouldHideDescription() {
-      // Hide Grist description only when user is in "région" mode.
+      // Hide Grist description in région mode, and for chart-selector screenshots.
       // Back to "National" => show description again.
-      return Boolean(this.hideDescription || (this.hasRegionalData && this.selectedRegionCode));
+      return Boolean(
+        this.hideDescription ||
+        this.hideCaptureChrome ||
+        (this.hasRegionalData && this.selectedRegionCode)
+      );
     },
     regionalIndicatorIds() {
       const ids = this.dataObj?.irpe_ids;
@@ -787,11 +793,11 @@ export default {
       }
     },
     /**
-     * Mirror the search-page region when this indicator can plot it.
+     * Mirror the navigation territory when this indicator can plot it.
      * Unknown codes fall back to National once the region list is loaded.
      */
     applySharedRegion() {
-      if (!this.syncRegion || !this.hasRegionalData || !this.regionsReady) return;
+      if (!this.hasRegionalData || !this.regionsReady) return;
       const code = this.sharedRegionCode == null ? "" : String(this.sharedRegionCode);
       if (code === String(this.selectedRegionCode || "")) return;
 
@@ -817,9 +823,7 @@ export default {
     },
     onUserRegionChange() {
       this.onRegionChange();
-      if (!this.syncRegion) return;
-      const code = this.selectedRegionCode == null ? "" : String(this.selectedRegionCode);
-      this.$emit("region-selected", code);
+      setSharedRegion(this.$router, this.selectedRegionCode);
     },
     onRegionChange() {
       this.regionalError = null;
@@ -997,6 +1001,9 @@ export default {
 }
 .graph-box-metadata {
   padding: 0 1rem 0.75rem;
+}
+.graph-box-metadata:not(:has(.taxonomy-tags-card)) {
+  display: none;
 }
 .graph-box-metadata :deep(.taxonomy-tags-card) {
   margin: 0;

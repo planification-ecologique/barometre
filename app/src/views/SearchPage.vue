@@ -72,9 +72,6 @@
                 :dashboardPage="false"
                 :inputData="results_page"
                 :params="{ sector: 'Recherche', label_theme: 'Non disponible' }"
-                :sync-region="filterRegionalOnly"
-                :shared-region-code="sharedRegionCode"
-                @region-selected="onSharedRegionSelected"
               />
             </div>
             <div v-else>
@@ -105,6 +102,7 @@ import SearchTaxonomyFilters from "../components/SearchTaxonomyFilters.vue";
 import AdaptiveDashboard from "../components/AdaptiveDashboard.vue";
 import Pagination from "../components/components_dsfr/Pagination.vue";
 import { getIndicators, computeRegionalIrpeLinkStats } from "@/services/csvDataService.js";
+import { isTerritoiresContext } from "@/config/routeNames.js";
 import dsfrAnalytics from "../services/dsfr_analytics"
 
 export default {
@@ -134,7 +132,6 @@ export default {
       appliedSearchQuery: '',
       filterRegionalOnly: false,
       regionalIrpeLinkStats: null,
-      sharedRegionCode: "",
     };
   },
   computed: {
@@ -149,7 +146,18 @@ export default {
       return Array.isArray(q) ? q : [q];
     },
   },
+  created() {
+    this.filterRegionalOnly = isTerritoiresContext(this.$route);
+  },
   watch: {
+    "$route"(to, from) {
+      const toTerritory = isTerritoiresContext(to);
+      const fromTerritory = from ? isTerritoiresContext(from) : false;
+      if (toTerritory === fromTerritory) return;
+      this.filterRegionalOnly = toTerritory;
+      this.isapiloading = true;
+      this.fetchData();
+    },
     "$route.query.q"(q) {
       const nextQuery = q || "";
       if (nextQuery === this.searchQuery) {
@@ -165,9 +173,6 @@ export default {
       this.filterRegionalOnly = !this.filterRegionalOnly;
       this.isapiloading = true;
       this.fetchData();
-    },
-    onSharedRegionSelected(code) {
-      this.sharedRegionCode = code == null ? "" : String(code);
     },
     updateTaxonomySelection({ sectors, axes }) {
       this.isapiloading = true;

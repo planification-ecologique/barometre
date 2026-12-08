@@ -14,6 +14,10 @@
 
     <h1 class="fr-h2 etat-title">Etat de l'environnement</h1>
 
+    <p v-if="sharedRegionCode" class="etat-national-note">
+      Ces indicateurs restent nationaux. Le territoire sélectionné s'applique aux leviers COP.
+    </p>
+
     <!-- Ce qu'il faut retenir -->
     <div class="etat-callout">
       <h2 class="fr-h4 etat-callout-title">Ce qu'il faut retenir</h2>
@@ -94,7 +98,10 @@
                 <tr
                   v-for="(indicator, idx) in group.indicators"
                   :key="axe.name + '-' + (group.engagementName || '') + '-' + idx"
-                  :class="{ 'first-row-of-engagement': idx === 0 }"
+                  :class="{
+                    'first-row-of-engagement': idx === 0,
+                    'synthese-row--regional': presentationFor(indicator),
+                  }"
                 >
                   <td
                     v-if="idx === 0"
@@ -104,19 +111,25 @@
                     {{ group.engagementName || '–' }}
                   </td>
                   <td class="td-indicateur">
-                    {{ indicator.label }}
-                    <template v-if="indicator.labelUnit">
+                    <p
+                      v-if="presentationFor(indicator)"
+                      class="synthese-scope synthese-scope--regional"
+                    >
+                      Données régionales
+                    </p>
+                    {{ indicatorTitle(indicator) }}
+                    <template v-if="indicatorUnit(indicator)">
                       <br><br>
-                      <em>Unité : {{ indicator.labelUnit }}</em>
+                      <em>Unité : {{ indicatorUnit(indicator) }}</em>
                     </template>
-                    <template v-if="indicator.rawData && indicator.rawData.label_sources">
+                    <template v-if="indicatorSource(indicator)">
                       <br><br>
                       <em>
-                        Source : {{ indicator.rawData.label_sources }}
+                        Source : {{ indicatorSource(indicator) }}
                         <a
-                          v-if="sourceUrl(indicator.rawData)"
+                          v-if="indicatorSourceUrl(indicator)"
                           class="source-link-icon"
-                          :href="sourceUrl(indicator.rawData)"
+                          :href="indicatorSourceUrl(indicator)"
                           target="_blank"
                           rel="noopener external"
                           aria-label="Ouvrir la source (nouvel onglet)"
@@ -126,10 +139,10 @@
                         </a>
                       </em>
                     </template>
-                    <template v-if="indicator.legendItems && indicator.legendItems.length > 0">
+                    <template v-if="indicatorLegend(indicator).length > 0">
                       <br><br>
                       <div class="td-indicateur-legend-wrap">
-                        <span v-for="(item, i) in indicator.legendItems" :key="i" class="td-indicateur-legend-item">
+                        <span v-for="(item, i) in indicatorLegend(indicator)" :key="i" class="td-indicateur-legend-item">
                           <span class="td-indicateur-legend-dot" :style="{ backgroundColor: item.color }"></span>
                           <span class="td-indicateur-legend-label">{{ item.label }}</span>
                         </span>
@@ -140,6 +153,7 @@
                     <mini-chart
                       v-if="indicator.rawData"
                       :dataObj="indicator.rawData"
+                      @regional-presentation="setRegionalPresentation(indicator, $event)"
                     />
                   </td>
                 </tr>
@@ -164,6 +178,7 @@
 <script>
 import MiniChart from './MiniChart.vue'
 import SynthesisValeursHeaderLegend from './SynthesisValeursHeaderLegend.vue'
+import synthesisRegionalRows from './synthesisRegionalRows.js'
 import {
   impactAxeNomCourt as impactAxeNomCourtFromTaxonomy,
 } from '@/services/csvDataService.js'
@@ -174,9 +189,11 @@ import {
 } from '@/services/shellViewDataService.js'
 import { homeRouteName, etatEnvironnementRouteName } from '@/config/routeNames.js'
 import { impactAxeNameToSlug } from '@/utils/impactAxeUrl.js'
+import { mapEntriesStable } from '@/utils/mapIter'
 
 export default {
   name: 'EtatEnvironnement',
+  mixins: [synthesisRegionalRows],
   components: {
     MiniChart,
     SynthesisValeursHeaderLegend
@@ -270,7 +287,7 @@ export default {
         if (!byEngagement.has(key)) byEngagement.set(key, [])
         byEngagement.get(key).push(ind)
       }
-      return Array.from(byEngagement.entries())
+      return mapEntriesStable(byEngagement)
         .map(([engagementName, indicators]) => ({ engagementName, indicators }))
         .sort((a, b) => (a.engagementName || '').localeCompare(b.engagementName || '', 'fr'))
     },
@@ -358,6 +375,13 @@ export default {
   margin-bottom: 0;
   max-width: 100%;
   overflow-wrap: break-word;
+}
+
+.etat-national-note {
+  margin: 0.75rem 0 0;
+  color: #3a3a3a;
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 /* Callout */
@@ -615,6 +639,25 @@ export default {
 
 .td-indicateur-legend-label {
   flex: 0 1 auto;
+}
+
+.synthese-scope {
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.synthese-scope--regional {
+  color: var(--text-action-high-blue-france, #000091);
+}
+
+.synthese-scope--national {
+  color: var(--text-mention-grey, #666);
+}
+
+.synthese-row--regional .td-indicateur {
+  box-shadow: inset 3px 0 0 var(--text-action-high-blue-france, #000091);
 }
 
 .td-empty {

@@ -132,6 +132,7 @@ import {
   impactAxeNomCourt as impactAxeNomCourtFromTaxonomy,
   resolveSyntheseImpactGroupingKey,
 } from "@/services/csvDataService.js";
+import { loadCopTerritoireView } from "@/services/copLeviers.js";
 
 export default {
   name: "SideNavigation",
@@ -150,6 +151,8 @@ export default {
       allSectorChantiers: {},
       navigationData: null,  // Store the full navigation structure
       isLoading: true,
+      territoryMode: false,
+      territorySeq: 0,
     };
   },
   computed: {
@@ -166,9 +169,13 @@ export default {
       const n = this.$route && this.$route.name;
       return n === "chantiers" || n === "staging-chantiers";
     },
+    isTerritoiresShellRoute() {
+      const n = this.$route && this.$route.name;
+      return n === "territoires" || n === "staging-territoires";
+    },
     showChantiersAccordionSidebar() {
       if (this.isEtatEnvironnementContext) return false;
-      return this.sector === "Synthèse" || this.isChantiersShellRoute;
+      return this.sector === "Synthèse" || this.isChantiersShellRoute || this.isTerritoiresShellRoute;
     },
   },
   props: {
@@ -185,12 +192,29 @@ export default {
     }
   },
   methods: {
+    stillOnDashboardShell() {
+      if (this._isBeingDestroyed || this._isDestroyed) return false;
+      const pending = this.$router && this.$router.history && this.$router.history.pending;
+      const routeName = (pending && pending.name) || (this.$route && this.$route.name);
+      return [
+        "dashboard",
+        "staging-dashboard",
+        "etat-environnement",
+        "staging-etat-environnement",
+        "chantiers",
+        "staging-chantiers",
+        "territoires",
+        "staging-territoires",
+      ].includes(routeName);
+    },
     async loadChantiers() {
+      if (!this.stillOnDashboardShell()) return
       // Load navigation structure from Grist data
       try {
         this.isLoading = true;
         const environment = this.useStaging ? 'staging' : 'production';
         const response = await getNavigationStructure(environment);
+        if (!this.stillOnDashboardShell()) return
         
         if (response.status === 'success') {
           this.navigationData = response.data;
@@ -230,6 +254,19 @@ export default {
         }
         
         this.isLoading = false;
+
+        const requestedView = this.initParams && this.initParams.view
+        const territoryEtat =
+          requestedView === "etat-environnement" ||
+          requestedView === "general-engagements" ||
+          requestedView === "engagements-table"
+        if (this.isTerritoiresShellRoute && !territoryEtat) {
+          await this.syncTerritoryNavigation();
+          if (!this.stillOnDashboardShell()) return;
+          this.emitNextSectionMeta();
+          return;
+        }
+        if (!this.stillOnDashboardShell()) return;
 
         // Initialize with view from initParams, or default view based on sector
         if (!this.initParams || !this.initParams.view) {
@@ -513,6 +550,7 @@ export default {
         sortedLeviers: chantier.sortedLeviers || [],
         descriptionChantier: chantier.descriptionChantier || '',
         axeTaxonomie: chantier.axeTaxonomie || [],
+        copMode: Boolean(chantier.copMode),
       };
       this.$emit("params", params);
     },
@@ -887,6 +925,62 @@ export default {
       };
       this.$emit("params", params);
     },
+    async syncTerritoryNavigation() {
+      if (!this.isTerritoiresShellRoute) return;
+      if (!this.navigationData) return;
+
+      const seq = ++this.territorySeq;
+      const environment = this.useStaging ? "staging" : "production";
+      const view = await loadCopTerritoireView(environment);
+      if (seq !== this.territorySeq) return;
+      if (!this.stillOnDashboardShell()) return;
+      if (!this.isTerritoiresShellRoute) return;
+
+      this.territoryMode = true;
+      const sectors = view.displaySectors || [];
+      this.chantierSectors = sectors.map((sector) => sector.name);
+      const byTheme = {};
+      sectors.forEach((sector) => {
+        byTheme[sector.name] = (sector.chantiers || []).map((chantier) => ({
+          id: chantier.id,
+          name: chantier.name,
+          grist_ids: chantier.gristIds || [],
+          sortedLeviers: chantier.sortedLeviers || [],
+          descriptionChantier: chantier.descriptionChantier || "",
+          axeTaxonomie: chantier.axeTaxonomie || [],
+          copMode: true,
+        }));
+      });
+      this.allSectorChantiers = byTheme;
+
+      const requestedView = this.initParams && this.initParams.view;
+      const wanted = requestedView === "chantier"
+        ? ((this.initParams && this.initParams.chantier_id) || this.currentChantierId)
+        : null;
+      let found = null;
+      let foundTheme = null;
+      for (const [theme, levers] of Object.entries(byTheme)) {
+        const match = levers.find((lever) => lever.id === wanted);
+        if (match) {
+          found = match;
+          foundTheme = theme;
+          break;
+        }
+      }
+      if (requestedView === "chantier" && found) {
+        if (this.currentChantierId !== found.id || this.currentView !== "chantier") {
+          this.set_chantier_from_synthese(foundTheme, found);
+        }
+      } else if (requestedView === "general-chantiers") {
+        const sectorFilter = (this.initParams && this.initParams.sectorFilter) || null;
+        if (this.currentView !== "general-chantiers" || this.currentSectorFilter !== sectorFilter) {
+          this.set_general_chantiers(sectorFilter);
+        }
+      } else if (this.currentView !== "chantiers-sectoriels") {
+        // Leaving État (Atténuation, Adaptation, …) must restore the COP lever menu.
+        this.set_chantiers_sectoriels();
+      }
+    },
   },
   mounted() {
     // Ensure sector is set before loading
@@ -956,6 +1050,31 @@ export default {
     },
     isLoading() {
       this.emitNextSectionMeta();
+    },
+    $route(to, from) {
+      const dashboardNames = [
+        "dashboard",
+        "staging-dashboard",
+        "etat-environnement",
+        "staging-etat-environnement",
+        "chantiers",
+        "staging-chantiers",
+        "territoires",
+        "staging-territoires",
+      ];
+      if (!dashboardNames.includes(to.name)) return;
+      const wasTerritory =
+        from &&
+        (from.name === "territoires" ||
+          from.name === "staging-territoires" ||
+          String(from.path || "").includes("/territoires"));
+      const nowTerritory =
+        to.name === "territoires" ||
+        to.name === "staging-territoires" ||
+        String(to.path || "").includes("/territoires");
+      if (wasTerritory !== nowTerritory) {
+        this.loadChantiers();
+      }
     },
     isEtatEnvironnementContext() {
       this.emitNextSectionMeta();
