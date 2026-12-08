@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const Papa = require('papaparse');
+const { filterFrenchTerritoryRows } = require('../src/services/frenchRegions.cjs');
 
 const ECOLAB_BASE = 'https://api.indicateurs.ecologie.gouv.fr/cubejs-api/v1';
 const ECOLAB_CONTINUE_WAIT_DELAY_MS = 10000;
@@ -389,7 +390,6 @@ async function main() {
     console.log('Using cached meta.json\n');
   }
 
-  const { filterFrenchTerritoryRows } = await import('../src/services/frenchRegions.js');
   const errors = [];
   for (const indicatorId of idsToFetch) {
     try {
