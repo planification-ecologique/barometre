@@ -90,7 +90,7 @@ Le workflow publie un fichier `CNAME` sur la branche `gh-pages` lorsque `PAGES_C
 | [`deploy-github-pages.yml`](.github/workflows/deploy-github-pages.yml) | push `main` / `master`, ou lancement manuel | Production : `https://barometre.planification-ecologique.gouv.fr/` |
 | [`preview-github-pages.yml`](.github/workflows/preview-github-pages.yml) | PR ouverte / mise à jour | Preview : `https://barometre.planification-ecologique.gouv.fr/pr/<numéro>/` (ou l'URL `github.io` équivalente) |
 | [`cleanup-preview-github-pages.yml`](.github/workflows/cleanup-preview-github-pages.yml) | PR fermée | Supprime `pr/<numéro>/` |
-| [`cache-irpe.yml`](.github/workflows/cache-irpe.yml) | tous les jours à 04:00 UTC, ou lancement manuel | Rafraîchit `app/public/grist-backups/` et `app/public/irpe-backups/`, puis commit sur `main` |
+| [`cache-irpe.yml`](.github/workflows/cache-irpe.yml) | tous les jours à 04:00 UTC, ou lancement manuel | Lance `download-grist-csvs` et `download-irpe-cache --force`, puis commit sur `main` si les fichiers ont changé |
 
 Chaque PR reçoit un commentaire avec le lien de prévisualisation.
 
